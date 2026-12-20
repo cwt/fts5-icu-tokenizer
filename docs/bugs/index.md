@@ -1,7 +1,7 @@
 ---
 type: index
 title: "Bug Tracker — fts5-icu-tokenizer"
-description: "One file per bug (#1–#44), plus ruled-out concerns and verification."
+description: "One file per bug (#1–#49), plus ruled-out concerns and verification."
 status: stable
 sources:
   - docs/bugs/
@@ -19,7 +19,8 @@ Bugs #26–#35 were filed by a follow-up deep audit (memory safety, wrong
 logic, unoptimized algorithms, duplication) and are all fixed.
 Bugs #36–#43 were filed during the fifth audit pass (Zig 0.16/0.17 skill
 review & deep code audit). Bug #44 is a post-audit defensive hardening entry
-for the token-encoding length post-condition.
+for the token-encoding length post-condition. Bugs #45–#49 were filed from
+the 2026-12-20 `AUDIT.md` validation and are open.
 
 - [Ruled out (not bugs)](ruled-out.md)
 - [Verification history](verification.md)
@@ -45,13 +46,14 @@ for the token-encoding length post-condition.
 | Follow-up deep audit (2026-09-12) | #26–#35 | All FIXED |
 | Fifth pass, deep code audit (2026-10-16) | #36–#43 | All FIXED |
 | Post-audit review (2026-12-20) | #44 | FIXED |
+| AUDIT.md validation (2026-12-20) | #45–#49 | OPEN |
 
 | Severity | Count |
 |---|---:|
-| HIGH | 5 |
+| HIGH | 6 |
 | MEDIUM | 9 |
-| LOW | 30 |
-| **Total** | **44** |
+| LOW | 34 |
+| **Total** | **49** |
 
 ## All Bugs
 
@@ -101,3 +103,8 @@ for the token-encoding length post-condition.
 | [42](042.md) | Remaining code duplication across rules.zig, tokenizer.zig, and build.zig | LOW | Fixed |
 | [43](043.md) | Test harness defects in test_all_legacy.sh, lint-check.sh, and test_universal_tokenizer.sql | LOW | Fixed |
 | [44](044.md) | Token-encoding loop lacked a destination-buffer length post-condition (hardening) | LOW | Fixed |
+| [45](045.md) | SQL integration tests assert no results and pass on wrong tokenization | LOW | Open |
+| [46](046.md) | Phantom-space count drops real tokens and mismaps offsets around NFKD ligatures | HIGH | Open |
+| [47](047.md) | Unchecked ICU-reported normalized length cast before slicing | LOW | Open |
+| [48](048.md) | Supported locale alias table duplicated in getLocaleInfo | LOW | Open |
+| [49](049.md) | icuTokenizeInner returns SQLITE_OK on null FTS5 contract pointers | LOW | Open |

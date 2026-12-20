@@ -73,3 +73,12 @@ to these areas.
 - `scripts/test.sh` — passes (extension version 7.2.1; universal and Japanese SQL suites).
 - `build.zig` macOS include precedence fixed: Homebrew `sqlite`/`icu4c` prefixes are added as `-I` before the SDK's `/usr/include`, so translate-C resolves all ICU headers from the linked ICU 79 instead of mixing SDK ICU 78 headers with Homebrew ICU 79. Generated bindings now reference `_79` symbols.
 - Bug #44 destination-buffer length post-condition (rejecting negative and over-long lengths) and its regression test verified as part of the unit suite.
+
+## AUDIT.md validation (2026-12-20, bugs #45–#49)
+
+- Re-ran `zig build test` — **120/120** (60 tests × ReleaseSafe/ReleaseFast) pass on Zig 0.16.0 and 0.17.1 with Homebrew ICU 79.1; `scripts/test.sh` passes.
+- Confirmed [Bug 46](046.md) on ICU 79.1: `a b ﷺ c` drops `a`/`b` from the index, and `MATCH 'sly'` highlights `[a]` (wrong byte range).
+- Confirmed [Bug 45](045.md): `tests/*.sql` have no assertions; a zero-row query exits 0, and three SQL files are not wired into any script.
+- Confirmed [Bug 47](047.md) (`tlen` → `norm_len` unchecked cast); the other cast sites in AUDIT.md item 3 are already guarded by `grownLen` or map invariants.
+- Confirmed [Bug 48](048.md) (duplicate alias tables); non-bugs from AUDIT.md items 4–6 are recorded in [ruled-out.md](ruled-out.md).
+- Confirmed [Bug 49](049.md) (`icuTokenizeInner` returns `SQLITE_OK` for null contract pointers).

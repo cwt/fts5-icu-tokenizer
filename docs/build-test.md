@@ -92,7 +92,10 @@ zig build test-fast  # ReleaseFast mode only
 ```
 
 ### `test.sh`
-Builds (fresh by default) and tests the universal and Japanese tokenizers (API v2).
+Builds (fresh by default) and tests the universal tokenizer (universal,
+malformed UTF-8, creation-time locale, and query-time locale when SQLite
+supports `locale=1`) and Japanese tokenizer (API v2). All SQL assertions
+bail on mismatch.
 Supports `--rebuild` to skip clearing cache.
 
 ```bash
@@ -104,7 +107,9 @@ Supports `--rebuild` to skip clearing cache.
 ```
 
 ### `test_legacy.sh`
-Builds (fresh by default) and tests the universal and Japanese tokenizers using API v1 (legacy).
+Builds (fresh by default) and tests the universal tokenizer (universal,
+malformed UTF-8, creation-time locale) and Japanese tokenizer using API v1
+(legacy). All SQL assertions bail on mismatch.
 Supports `--rebuild` to skip clearing cache.
 
 ```bash

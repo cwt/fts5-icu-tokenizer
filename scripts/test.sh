@@ -63,6 +63,22 @@ fi
 echo "Testing universal tokenizer..."
 $SQLITE3 < tests/test_universal_tokenizer.sql
 
+# Test malformed UTF-8 handling
+echo "Testing malformed UTF-8 handling..."
+$SQLITE3 < tests/test_malformed_utf8.sql
+
+# Test creation-time locale argument
+echo "Testing creation-time locale tokenizer..."
+$SQLITE3 < tests/test_creation_time_locale.sql
+
+# Test query-time locale support when the linked SQLite provides it.
+if ${SQLITE3} :memory: "CREATE VIRTUAL TABLE temp.locale_probe USING fts5(x, locale=1);" >/dev/null 2>&1; then
+    echo "Testing query-time locale tokenizer..."
+    $SQLITE3 < tests/test_query_time_locale.sql
+else
+    echo "SKIPPING query-time locale test: SQLite $(${SQLITE3} --version | cut -d' ' -f1) lacks FTS5 locale support"
+fi
+
 # Test Japanese tokenizer
 echo "Testing Japanese tokenizer..."
 $SQLITE3 < tests/test_ja_tokenizer.sql

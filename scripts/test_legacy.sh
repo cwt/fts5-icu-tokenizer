@@ -37,6 +37,8 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+FAILED=0
+
 echo "Testing FTS5 ICU Tokenizer (Legacy API v1)"
 
 # Build the project first
@@ -55,7 +57,8 @@ if [ -f "./zig-out/lib/libfts5_icu_legacy.${LIB_EXT}" ]; then
         exit 1
     fi
 else
-    echo "WARNING: Universal tokenizer library (legacy API v1) not found"
+    echo "ERROR: Universal tokenizer library (legacy API v1) not found"
+    FAILED=1
 fi
 
 # Test universal tokenizer with legacy API
@@ -65,7 +68,28 @@ if [ -f "./zig-out/lib/libfts5_icu_legacy.${LIB_EXT}" ]; then
     sed -E 's|\./zig-out/lib/libfts5_icu|\./zig-out/lib/libfts5_icu_legacy|g' ./tests/test_universal_tokenizer.sql | $SQLITE3
     echo "SUCCESS: Universal tokenizer test completed (legacy API v1)"
 else
-    echo "WARNING: Universal tokenizer library (legacy API v1) not found"
+    echo "ERROR: Universal tokenizer library (legacy API v1) not found"
+    FAILED=1
+fi
+
+# Test malformed UTF-8 handling with legacy API
+echo "Testing malformed UTF-8 handling (legacy API v1)..."
+if [ -f "./zig-out/lib/libfts5_icu_legacy.${LIB_EXT}" ]; then
+    sed -E 's|\./zig-out/lib/libfts5_icu|\./zig-out/lib/libfts5_icu_legacy|g' ./tests/test_malformed_utf8.sql | $SQLITE3
+    echo "SUCCESS: Malformed UTF-8 handling test completed (legacy API v1)"
+else
+    echo "ERROR: Universal tokenizer library (legacy API v1) not found"
+    FAILED=1
+fi
+
+# Test creation-time locale argument with legacy API
+echo "Testing creation-time locale tokenizer (legacy API v1)..."
+if [ -f "./zig-out/lib/libfts5_icu_legacy.${LIB_EXT}" ]; then
+    sed -E 's|\./zig-out/lib/libfts5_icu|\./zig-out/lib/libfts5_icu_legacy|g' ./tests/test_creation_time_locale.sql | $SQLITE3
+    echo "SUCCESS: Creation-time locale tokenizer test completed (legacy API v1)"
+else
+    echo "ERROR: Universal tokenizer library (legacy API v1) not found"
+    FAILED=1
 fi
 
 # Test Japanese tokenizer with legacy API
@@ -75,7 +99,13 @@ if [ -f "./zig-out/lib/libfts5_icu_ja_legacy.${LIB_EXT}" ]; then
     sed -E 's|\./zig-out/lib/libfts5_icu_ja|\./zig-out/lib/libfts5_icu_ja_legacy|g' ./tests/test_ja_tokenizer.sql | $SQLITE3
     echo "SUCCESS: Japanese tokenizer test completed (legacy API v1)"
 else
-    echo "WARNING: Japanese tokenizer library (legacy API v1) not found"
+    echo "ERROR: Japanese tokenizer library (legacy API v1) not found"
+    FAILED=1
+fi
+
+if [ "${FAILED}" -ne 0 ]; then
+    echo "FAILURES DETECTED"
+    exit 1
 fi
 
 echo "All legacy API v1 tests completed successfully!"

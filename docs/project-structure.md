@@ -44,8 +44,8 @@ Documentation files (see [docs/index.md](index.md)):
 ### `scripts/`
 Utility scripts for building and testing:
 - `build.sh` - Builds all supported locales and the universal tokenizer (`--rebuild` to skip cache clearing)
-- `test.sh` - Tests default universal & Japanese tokenizers (`--rebuild` supported)
-- `test_legacy.sh` - Tests API v1 legacy universal & Japanese tokenizers (`--rebuild` supported)
+- `test.sh` - Tests universal (incl. malformed UTF-8 and locale tests) & Japanese tokenizers (`--rebuild` supported)
+- `test_legacy.sh` - Tests API v1 legacy universal (incl. malformed UTF-8 and creation-time locale) & Japanese tokenizers (`--rebuild` supported)
 - `test_all.sh` - Tests all built API v2 libraries
 - `test_all_legacy.sh` - Tests all built API v1 legacy libraries
 - `code-format.sh` - Formats code using `zig fmt`

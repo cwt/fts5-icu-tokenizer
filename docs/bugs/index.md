@@ -103,7 +103,7 @@ the 2026-12-20 `AUDIT.md` validation and are open.
 | [42](042.md) | Remaining code duplication across rules.zig, tokenizer.zig, and build.zig | LOW | Fixed |
 | [43](043.md) | Test harness defects in test_all_legacy.sh, lint-check.sh, and test_universal_tokenizer.sql | LOW | Fixed |
 | [44](044.md) | Token-encoding loop lacked a destination-buffer length post-condition (hardening) | LOW | Fixed |
-| [45](045.md) | SQL integration tests assert no results and pass on wrong tokenization | LOW | Open |
+| [45](045.md) | SQL integration tests assert no results and pass on wrong tokenization | LOW | Fixed |
 | [46](046.md) | Phantom-space count drops real tokens and mismaps offsets around NFKD ligatures | HIGH | Open |
 | [47](047.md) | Unchecked ICU-reported normalized length cast before slicing | LOW | Fixed |
 | [48](048.md) | Supported locale alias table duplicated in getLocaleInfo | LOW | Fixed |

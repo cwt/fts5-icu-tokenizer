@@ -42,7 +42,8 @@ if [ -f "./zig-out/lib/libfts5_icu_legacy.${LIB_EXT}" ]; then
         exit 1
     fi
 else
-    echo "WARNING: Universal tokenizer library (API v1) not found"
+    echo "ERROR: Universal tokenizer library (API v1) not found"
+    FAILED=1
 fi
 
 # Test the universal tokenizer
@@ -60,7 +61,44 @@ if [ -f "./zig-out/lib/libfts5_icu_legacy.${LIB_EXT}" ]; then
         echo "SUCCESS: Universal tokenizer test completed (API v1)"
     fi
 else
-    echo "WARNING: Universal tokenizer library (API v1) not found"
+    echo "ERROR: Universal tokenizer library (API v1) not found"
+    FAILED=1
+fi
+
+# Test malformed UTF-8 handling
+echo ""
+echo "=================================================="
+echo "Testing malformed UTF-8 handling (API v1)"
+echo "=================================================="
+if [ -f "./zig-out/lib/libfts5_icu_legacy.${LIB_EXT}" ]; then
+    sed -E 's|\./zig-out/lib/libfts5_icu|\./zig-out/lib/libfts5_icu_legacy|g' ./tests/test_malformed_utf8.sql | $SQLITE3
+    if [ "${PIPESTATUS[1]}" -ne 0 ]; then
+        echo "ERROR: Test failed for malformed UTF-8 handling (API v1)"
+        FAILED=1
+    else
+        echo "SUCCESS: Malformed UTF-8 handling test completed (API v1)"
+    fi
+else
+    echo "ERROR: Universal tokenizer library (API v1) not found"
+    FAILED=1
+fi
+
+# Test creation-time locale argument
+echo ""
+echo "=================================================="
+echo "Testing creation-time locale tokenizer (API v1)"
+echo "=================================================="
+if [ -f "./zig-out/lib/libfts5_icu_legacy.${LIB_EXT}" ]; then
+    sed -E 's|\./zig-out/lib/libfts5_icu|\./zig-out/lib/libfts5_icu_legacy|g' ./tests/test_creation_time_locale.sql | $SQLITE3
+    if [ "${PIPESTATUS[1]}" -ne 0 ]; then
+        echo "ERROR: Test failed for creation-time locale tokenizer (API v1)"
+        FAILED=1
+    else
+        echo "SUCCESS: Creation-time locale tokenizer test completed (API v1)"
+    fi
+else
+    echo "ERROR: Universal tokenizer library (API v1) not found"
+    FAILED=1
 fi
 
 # Test locale-specific tokenizers
@@ -102,10 +140,12 @@ for test_case in "${TEST_CASES[@]}"; do
                 echo "SUCCESS: $locale tokenizer test completed (API v1)"
             fi
         else
-            echo "WARNING: Test script $test_script not found"
+            echo "ERROR: Test script $test_script not found"
+            FAILED=1
         fi
     else
-        echo "WARNING: Library libfts5_icu_${locale}_legacy.${LIB_EXT} not found"
+        echo "ERROR: Library libfts5_icu_${locale}_legacy.${LIB_EXT} not found"
+        FAILED=1
     fi
 done
 
@@ -128,7 +168,8 @@ if [ -f "./zig-out/lib/libfts5_icu_legacy.${LIB_EXT}" ]; then
         echo "SUCCESS: TH/ZH on universal tokenizer test completed (API v1)"
     fi
 else
-    echo "WARNING: Universal tokenizer library (API v1) not found, skipping TH/ZH test"
+    echo "ERROR: Universal tokenizer library (API v1) not found, skipping TH/ZH test"
+    FAILED=1
 fi
 
 if [ "${FAILED}" -ne 0 ]; then

@@ -47,7 +47,7 @@ ZIG=/path/to/zig-0.17.1/zig ./scripts/build.sh
 ## Test Scripts
 
 ### `test.sh`
-Builds (fresh by default) and runs tests for the universal tokenizer and Japanese tokenizer (API v2).
+Builds (fresh by default) and runs tests for the universal tokenizer (universal, malformed UTF-8, creation-time locale, and query-time locale when SQLite supports `locale=1`) and Japanese tokenizer (API v2).
 
 Usage:
 ```bash
@@ -59,7 +59,7 @@ Usage:
 ```
 
 ### `test_legacy.sh`
-Builds (fresh by default) and runs tests for the universal tokenizer and Japanese tokenizer using API v1 (legacy).
+Builds (fresh by default) and runs tests for the universal tokenizer (universal, malformed UTF-8, creation-time locale) and Japanese tokenizer using API v1 (legacy).
 
 Usage:
 ```bash
@@ -79,9 +79,9 @@ Usage:
 ```
 
 This script:
-1. Tests the universal tokenizer with mixed language content
+1. Tests the universal tokenizer with mixed language content, malformed UTF-8, creation-time locale, and (when SQLite supports `locale=1`) query-time locale
 2. Tests each locale-specific tokenizer with sample text in that language
-3. Reports success or failure for each test
+3. Reports success or failure for each test (missing libraries/scripts fail)
 
 ### `test_all_legacy.sh`
 Tests all built libraries using API v1 (legacy) with appropriate sample text.
@@ -92,9 +92,9 @@ Usage:
 ```
 
 This script:
-1. Tests the universal tokenizer (API v1) with mixed language content
+1. Tests the universal tokenizer (API v1) with mixed language content, malformed UTF-8, and creation-time locale
 2. Tests each locale-specific tokenizer (API v1) with sample text in that language
-3. Reports success or failure for each test
+3. Reports success or failure for each test (missing libraries/scripts fail)
 
 ## Code Quality Scripts
 

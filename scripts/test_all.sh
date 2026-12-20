@@ -43,7 +43,8 @@ if [ -f "./zig-out/lib/libfts5_icu.${LIB_EXT}" ]; then
         exit 1
     fi
 else
-    echo "WARNING: Universal tokenizer library not found"
+    echo "ERROR: Universal tokenizer library not found"
+    FAILED=1
 fi
 
 # Test the universal tokenizer
@@ -60,7 +61,66 @@ if [ -f "./zig-out/lib/libfts5_icu.${LIB_EXT}" ]; then
         echo "SUCCESS: Universal tokenizer test completed"
     fi
 else
-    echo "WARNING: Universal tokenizer library not found"
+    echo "ERROR: Universal tokenizer library not found"
+    FAILED=1
+fi
+
+# Test malformed UTF-8 handling
+echo ""
+echo "=================================================="
+echo "Testing malformed UTF-8 handling"
+echo "=================================================="
+if [ -f "./zig-out/lib/libfts5_icu.${LIB_EXT}" ]; then
+    ${SQLITE3} < ./tests/test_malformed_utf8.sql
+    if [ $? -ne 0 ]; then
+        echo "ERROR: Test failed for malformed UTF-8 handling"
+        FAILED=1
+    else
+        echo "SUCCESS: Malformed UTF-8 handling test completed"
+    fi
+else
+    echo "ERROR: Universal tokenizer library not found"
+    FAILED=1
+fi
+
+# Test creation-time locale argument
+echo ""
+echo "=================================================="
+echo "Testing creation-time locale tokenizer"
+echo "=================================================="
+if [ -f "./zig-out/lib/libfts5_icu.${LIB_EXT}" ]; then
+    ${SQLITE3} < ./tests/test_creation_time_locale.sql
+    if [ $? -ne 0 ]; then
+        echo "ERROR: Test failed for creation-time locale tokenizer"
+        FAILED=1
+    else
+        echo "SUCCESS: Creation-time locale tokenizer test completed"
+    fi
+else
+    echo "ERROR: Universal tokenizer library not found"
+    FAILED=1
+fi
+
+# Test query-time locale support when the linked SQLite provides it
+echo ""
+echo "=================================================="
+echo "Testing query-time locale tokenizer"
+echo "=================================================="
+if [ -f "./zig-out/lib/libfts5_icu.${LIB_EXT}" ]; then
+    if ${SQLITE3} :memory: "CREATE VIRTUAL TABLE temp.locale_probe USING fts5(x, locale=1);" >/dev/null 2>&1; then
+        ${SQLITE3} < ./tests/test_query_time_locale.sql
+        if [ $? -ne 0 ]; then
+            echo "ERROR: Test failed for query-time locale tokenizer"
+            FAILED=1
+        else
+            echo "SUCCESS: Query-time locale tokenizer test completed"
+        fi
+    else
+        echo "SKIPPING: SQLite $(${SQLITE3} --version | cut -d' ' -f1) lacks FTS5 locale support (test_query_time_locale.sql)"
+    fi
+else
+    echo "ERROR: Universal tokenizer library not found"
+    FAILED=1
 fi
 
 # Test locale-specific tokenizers
@@ -101,10 +161,12 @@ for test_case in "${TEST_CASES[@]}"; do
                 echo "SUCCESS: $locale tokenizer test completed"
             fi
         else
-            echo "WARNING: Test script $test_script not found"
+            echo "ERROR: Test script $test_script not found"
+            FAILED=1
         fi
     else
-        echo "WARNING: Library libfts5_icu_${locale}.${LIB_EXT} not found"
+        echo "ERROR: Library libfts5_icu_${locale}.${LIB_EXT} not found"
+        FAILED=1
     fi
 done
 
@@ -129,12 +191,11 @@ if [ -f "./zig-out/lib/libfts5_icu.${LIB_EXT}" ]; then
         echo "SUCCESS: TH/ZH on universal tokenizer test completed"
     fi
 else
-    echo "WARNING: Universal tokenizer library not found, skipping TH/ZH test"
+    echo "ERROR: Universal tokenizer library not found, skipping TH/ZH test"
+    FAILED=1
 fi
 
 if [ "${FAILED}" -ne 0 ]; then
     echo "FAILURES DETECTED"
     exit 1
 fi
-
-

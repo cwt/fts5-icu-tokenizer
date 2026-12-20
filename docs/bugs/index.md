@@ -105,6 +105,6 @@ the 2026-12-20 `AUDIT.md` validation and are open.
 | [44](044.md) | Token-encoding loop lacked a destination-buffer length post-condition (hardening) | LOW | Fixed |
 | [45](045.md) | SQL integration tests assert no results and pass on wrong tokenization | LOW | Open |
 | [46](046.md) | Phantom-space count drops real tokens and mismaps offsets around NFKD ligatures | HIGH | Open |
-| [47](047.md) | Unchecked ICU-reported normalized length cast before slicing | LOW | Open |
+| [47](047.md) | Unchecked ICU-reported normalized length cast before slicing | LOW | Fixed |
 | [48](048.md) | Supported locale alias table duplicated in getLocaleInfo | LOW | Open |
 | [49](049.md) | icuTokenizeInner returns SQLITE_OK on null FTS5 contract pointers | LOW | Open |

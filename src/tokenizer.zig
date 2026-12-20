@@ -164,16 +164,21 @@ fn grownLen(len: i32, headroom: usize) error{TextTooLarge}!usize {
     return need;
 }
 
+// Bug #47: ICU reports lengths as signed i32. A reported length is usable as a
+// slice bound only when it is non-negative and no larger than the buffer.
+fn icuLenFitsBuf(len: i32, capacity: usize) bool {
+    if (len < 0) return false;
+    return @as(usize, @intCast(len)) <= capacity;
+}
+
 // Bug #44: post-condition of the token-encoding loop — the UTF-8 length ICU
 // reported must be non-negative and fit the destination buffer. Persistent
 // U_BUFFER_OVERFLOW_ERROR is already rejected by the U_FAILURE check above;
 // this guard is defense-in-depth for a contract-violating ICU that reports a
 // non-failure status with the required length larger than the buffer, so
 // tokenizeText fails the document instead of emitting an out-of-bounds token.
-// dest_len is always <= maxInt(i32) (grownLen checks every grown size), so
-// the cast is safe.
 fn tokenFitsDestBuf(utf8_len: i32, dest_len: usize) bool {
-    return utf8_len >= 0 and utf8_len <= @as(i32, @intCast(dest_len));
+    return icuLenFitsBuf(utf8_len, dest_len);
 }
 
 pub fn transliterateString(allocator: std.mem.Allocator, input: []const u8, rule_str: []const u8) ![]u8 {
@@ -768,6 +773,9 @@ pub fn tokenizeText(
         }
         if (c.U_FAILURE(ts)) return c.SQLITE_ERROR;
 
+        // Bug #47: never slice with an ICU-reported length that is negative or
+        // larger than the normalized buffer.
+        if (!icuLenFitsBuf(tlen, cur_norm.len)) return c.SQLITE_ERROR;
         const norm_len: usize = @intCast(tlen);
         normText = cur_norm[0..norm_len];
 
@@ -990,6 +998,17 @@ test "tokenFitsDestBuf rejects over-long token lengths (bug #44)" {
     try std.testing.expect(!tokenFitsDestBuf(65, 64)); // required length over buffer
     try std.testing.expect(!tokenFitsDestBuf(-1, 64)); // negative length is invalid
     try std.testing.expect(!tokenFitsDestBuf(std.math.maxInt(i32), 4096));
+}
+
+// Bug #47: ICU-reported lengths used as slice bounds must be non-negative and
+// within the buffer capacity (same boundary rule as bug #44's token length).
+test "icuLenFitsBuf rejects negative and over-capacity lengths (bug #47)" {
+    try std.testing.expect(icuLenFitsBuf(0, 0));
+    try std.testing.expect(icuLenFitsBuf(10, 10));
+    try std.testing.expect(icuLenFitsBuf(10, 64));
+    try std.testing.expect(!icuLenFitsBuf(-1, 64));
+    try std.testing.expect(!icuLenFitsBuf(11, 10));
+    try std.testing.expect(!icuLenFitsBuf(std.math.maxInt(i32), 4096));
 }
 
 test "IcuTokenizer creation & destruction memory safety" {

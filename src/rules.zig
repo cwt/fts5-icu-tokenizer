@@ -59,15 +59,34 @@ fn langEql(a: []const u8, b: []const u8) bool {
     return a.len == b.len and std.ascii.eqlIgnoreCase(a, b);
 }
 
-// Bug #42: canonical list of 13 supported locale language codes and aliases.
-// Shared between rules.getLocaleInfo and tokenizer.isValidLocaleLanguage.
-pub const supported_aliases = [_][]const u8{
-    "ja", "jp", "zh", "cn", "th", "ko", "kr", "ar", "ru", "he", "iw", "el", "gr",
+// Bug #42/#48: single canonical alias table shared by rules.getLocaleInfo and
+// tokenizer.isValidLocaleLanguage. Each entry maps one language code/alias to
+// its rule set and tokenizer name.
+pub const LocaleAlias = struct {
+    code: []const u8,
+    rules: []const u8,
+    tokenizer_name: []const u8,
+};
+
+pub const supported_aliases = [_]LocaleAlias{
+    .{ .code = "ja", .rules = ICU_RULE_JA, .tokenizer_name = "icu_ja" },
+    .{ .code = "jp", .rules = ICU_RULE_JA, .tokenizer_name = "icu_ja" },
+    .{ .code = "zh", .rules = ICU_RULE_ZH, .tokenizer_name = "icu_zh" },
+    .{ .code = "cn", .rules = ICU_RULE_ZH, .tokenizer_name = "icu_zh" },
+    .{ .code = "th", .rules = ICU_RULE_TH, .tokenizer_name = "icu_th" },
+    .{ .code = "ko", .rules = ICU_RULE_KO, .tokenizer_name = "icu_ko" },
+    .{ .code = "kr", .rules = ICU_RULE_KO, .tokenizer_name = "icu_ko" },
+    .{ .code = "ar", .rules = ICU_RULE_AR, .tokenizer_name = "icu_ar" },
+    .{ .code = "ru", .rules = ICU_RULE_RU, .tokenizer_name = "icu_ru" },
+    .{ .code = "he", .rules = ICU_RULE_HE, .tokenizer_name = "icu_he" },
+    .{ .code = "iw", .rules = ICU_RULE_HE, .tokenizer_name = "icu_he" },
+    .{ .code = "el", .rules = ICU_RULE_EL, .tokenizer_name = "icu_el" },
+    .{ .code = "gr", .rules = ICU_RULE_EL, .tokenizer_name = "icu_el" },
 };
 
 pub fn isSupportedLanguageAlias(lang: []const u8) bool {
-    for (supported_aliases) |a| {
-        if (langEql(lang, a)) return true;
+    for (supported_aliases) |entry| {
+        if (langEql(lang, entry.code)) return true;
     }
     return false;
 }
@@ -80,14 +99,9 @@ pub fn getLocaleInfo(locale: []const u8) LocaleInfo {
         // accepts that spelling) and unanchored ("kok"/Konkani matched ko,
         // "arn"/Mapudungun matched ar, "jam"/Jamaican Creole matched ja).
         const lang = locale[0 .. std.mem.indexOfAny(u8, locale, "-_@") orelse locale.len];
-        if (langEql(lang, "ja") or langEql(lang, "jp")) return infoFor(ICU_RULE_JA, "icu_ja");
-        if (langEql(lang, "zh") or langEql(lang, "cn")) return infoFor(ICU_RULE_ZH, "icu_zh");
-        if (langEql(lang, "th")) return infoFor(ICU_RULE_TH, "icu_th");
-        if (langEql(lang, "ko") or langEql(lang, "kr")) return infoFor(ICU_RULE_KO, "icu_ko");
-        if (langEql(lang, "ar")) return infoFor(ICU_RULE_AR, "icu_ar");
-        if (langEql(lang, "ru")) return infoFor(ICU_RULE_RU, "icu_ru");
-        if (langEql(lang, "he") or langEql(lang, "iw")) return infoFor(ICU_RULE_HE, "icu_he");
-        if (langEql(lang, "el") or langEql(lang, "gr")) return infoFor(ICU_RULE_EL, "icu_el");
+        for (supported_aliases) |entry| {
+            if (langEql(lang, entry.code)) return infoFor(entry.rules, entry.tokenizer_name);
+        }
     }
     return infoFor(ICU_RULE_DEFAULT, "icu");
 }
@@ -198,8 +212,8 @@ test "sniffRuleFeatures detects Russian BGN and Arabic/Hebrew Latinization (bug 
 }
 
 test "isSupportedLanguageAlias recognizes all 13 aliases case-insensitively (bug #42)" {
-    for (supported_aliases) |alias| {
-        try std.testing.expect(isSupportedLanguageAlias(alias));
+    for (supported_aliases) |entry| {
+        try std.testing.expect(isSupportedLanguageAlias(entry.code));
     }
     try std.testing.expect(isSupportedLanguageAlias("JA"));
     try std.testing.expect(isSupportedLanguageAlias("Ru"));
@@ -209,4 +223,21 @@ test "isSupportedLanguageAlias recognizes all 13 aliases case-insensitively (bug
     try std.testing.expect(!isSupportedLanguageAlias("fr"));
     try std.testing.expect(!isSupportedLanguageAlias("de"));
     try std.testing.expect(!isSupportedLanguageAlias(""));
+}
+
+// Bug #48: every supported alias must map through the same table to its
+// non-default rule set and tokenizer name, case-insensitively.
+test "every supported alias maps to its intended rules and tokenizer name (bug #48)" {
+    for (supported_aliases) |entry| {
+        const info = getLocaleInfo(entry.code);
+        try std.testing.expectEqualStrings(entry.rules, info.rules);
+        try std.testing.expectEqualStrings(entry.tokenizer_name, info.tokenizer_name);
+        try std.testing.expect(!std.mem.eql(u8, entry.rules, ICU_RULE_DEFAULT));
+        try std.testing.expect(!std.mem.eql(u8, entry.tokenizer_name, "icu"));
+
+        var upper: [2]u8 = .{ std.ascii.toUpper(entry.code[0]), std.ascii.toUpper(entry.code[1]) };
+        const upper_info = getLocaleInfo(&upper);
+        try std.testing.expectEqualStrings(entry.rules, upper_info.rules);
+        try std.testing.expectEqualStrings(entry.tokenizer_name, upper_info.tokenizer_name);
+    }
 }

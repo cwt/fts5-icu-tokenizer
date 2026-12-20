@@ -20,7 +20,7 @@ logic, unoptimized algorithms, duplication) and are all fixed.
 Bugs #36–#43 were filed during the fifth audit pass (Zig 0.16/0.17 skill
 review & deep code audit). Bug #44 is a post-audit defensive hardening entry
 for the token-encoding length post-condition. Bugs #45–#49 were filed from
-the 2026-12-20 `AUDIT.md` validation and are open.
+the 2026-12-20 `AUDIT.md` validation and are fixed.
 
 - [Ruled out (not bugs)](ruled-out.md)
 - [Verification history](verification.md)
@@ -46,7 +46,7 @@ the 2026-12-20 `AUDIT.md` validation and are open.
 | Follow-up deep audit (2026-09-12) | #26–#35 | All FIXED |
 | Fifth pass, deep code audit (2026-10-16) | #36–#43 | All FIXED |
 | Post-audit review (2026-12-20) | #44 | FIXED |
-| AUDIT.md validation (2026-12-20) | #45–#49 | OPEN |
+| AUDIT.md validation (2026-12-20) | #45–#49 | All FIXED |
 
 | Severity | Count |
 |---|---:|
@@ -104,7 +104,7 @@ the 2026-12-20 `AUDIT.md` validation and are open.
 | [43](043.md) | Test harness defects in test_all_legacy.sh, lint-check.sh, and test_universal_tokenizer.sql | LOW | Fixed |
 | [44](044.md) | Token-encoding loop lacked a destination-buffer length post-condition (hardening) | LOW | Fixed |
 | [45](045.md) | SQL integration tests assert no results and pass on wrong tokenization | LOW | Fixed |
-| [46](046.md) | Phantom-space count drops real tokens and mismaps offsets around NFKD ligatures | HIGH | Open |
+| [46](046.md) | Phantom-space count drops real tokens and mismaps offsets around NFKD ligatures | HIGH | Fixed |
 | [47](047.md) | Unchecked ICU-reported normalized length cast before slicing | LOW | Fixed |
 | [48](048.md) | Supported locale alias table duplicated in getLocaleInfo | LOW | Fixed |
 | [49](049.md) | icuTokenizeInner returns SQLITE_OK on null FTS5 contract pointers | LOW | Fixed |

@@ -12,7 +12,7 @@ timestamp: 2026-10-16T23:22:29+07:00
 
 # Documentation — fts5-icu-tokenizer
 
-- [Bug tracker](bugs/index.md) — one file per bug (#1–#49; #45–#49 open),
+- [Bug tracker](bugs/index.md) — one file per bug (#1–#49, all fixed),
   plus ruled-out concerns, verification history, and minor notes.
 
 - [FTS5 API implementation](fts5-api-implementation.md) — v1/v2 API

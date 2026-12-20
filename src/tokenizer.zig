@@ -150,6 +150,47 @@ fn growHeapBuf(comptime T: type, allocator: std.mem.Allocator, slot: *?[]T, need
     }
 }
 
+// Bug #46: grow the paired normalized-text and position-map buffers together.
+// They are allocated/freed as a pair; `cur_norm` and `pm` track the active
+// slices while `heap_norm`/`heap_posmap` remain the owners for defer-free.
+// `used` is the number of normalized units already mapped (pm[0..used] is
+// initialized); when moving off the stack, copy that prefix into the new heap
+// buffers. On OOM the original buffers remain owned by their slots (realloc
+// failure leaves the old allocation intact; new allocations are freed by
+// errdefer before the slots are updated).
+fn growNormBuffers(
+    allocator: std.mem.Allocator,
+    heap_norm: *?[]c.UChar,
+    heap_posmap: *?[]i32,
+    cur_norm: *[]c.UChar,
+    pm: *[]i32,
+    used: usize,
+    new_cap: usize,
+) !void {
+    if (new_cap <= cur_norm.*.len) return;
+    if (heap_norm.*) |old_norm| {
+        const new_norm = try allocator.realloc(old_norm, new_cap);
+        heap_norm.* = new_norm;
+        const old_pm = heap_posmap.* orelse return error.OutOfMemory;
+        const new_pm = try allocator.realloc(old_pm, new_cap + 1);
+        heap_posmap.* = new_pm;
+        cur_norm.* = new_norm;
+        pm.* = new_pm;
+        return;
+    }
+    const new_norm = try allocator.alloc(c.UChar, new_cap);
+    errdefer allocator.free(new_norm);
+    const new_pm = try allocator.alloc(i32, new_cap + 1);
+    if (used > 0) {
+        @memcpy(new_norm[0..used], cur_norm.*[0..used]);
+        @memcpy(new_pm[0 .. used + 1], pm.*[0 .. used + 1]);
+    }
+    heap_norm.* = new_norm;
+    heap_posmap.* = new_pm;
+    cur_norm.* = new_norm;
+    pm.* = new_pm;
+}
+
 // Bug #38: ICU reports lengths as i32 and takes capacities as i32. A grown
 // buffer size is `len + headroom`; doing that addition in i32 (`utf8_len + 64`)
 // overflows near maxInt(i32) — a panic in Debug, a silent wrap in ReleaseFast
@@ -408,61 +449,6 @@ fn fillSegment(pm: []i32, ns: usize, ne: usize, os: usize, oe: usize) void {
     }
 }
 
-// Bug #15/#19 position map, extracted from tokenizeText so it can be tested in
-// isolation. Fills `pm[0..norm.len + 1]` (normalized UTF-16 position ->
-// original UTF-16 position) by anchoring on whitespace and scaling
-// proportionally inside each space-delimited segment (the rationale for the
-// anchoring and the end-pairing of phantom spaces is in the bug #15 / #19
-// notes above the call in tokenizeText). `pm.len` must be at least
-// `norm.len + 1`.
-//
-// Bug #41: the original text's spaces only matter for counting phantom
-// (NFKD-inserted) normalized spaces. With zero normalized spaces there are no
-// anchors and no phantoms, so the whole original-text scan is skipped — the
-// common case for single words and CJK queries.
-fn fillPositionMap(pm: []i32, norm: []const c.UChar, orig: []const c.UChar) void {
-    const norm_len = norm.len;
-    const orig_len = orig.len;
-
-    var norm_space_total: usize = 0;
-    for (norm) |ch| {
-        if (isSpaceLikeU16(ch)) norm_space_total += 1;
-    }
-    var phantom_spaces: usize = 0;
-    if (norm_space_total > 0) {
-        var orig_space_total: usize = 0;
-        for (orig) |ch| {
-            if (isSpaceLikeU16(ch)) orig_space_total += 1;
-        }
-        if (norm_space_total > orig_space_total) phantom_spaces = norm_space_total - orig_space_total;
-    }
-
-    var seen_norm_spaces: usize = 0;
-    var orig_pos: usize = 0;
-    var seg_orig_start: usize = 0;
-    var seg_norm_start: usize = 0;
-    var i: usize = 0;
-    while (i < norm_len) : (i += 1) {
-        if (!isSpaceLikeU16(norm[i])) continue;
-        seen_norm_spaces += 1;
-        if (seen_norm_spaces <= phantom_spaces) continue;
-        while (orig_pos < orig_len and !isSpaceLikeU16(orig[orig_pos])) {
-            orig_pos += 1;
-        }
-        if (i > seg_norm_start) {
-            fillSegment(pm, seg_norm_start, i, seg_orig_start, orig_pos);
-        }
-        pm[i] = @intCast(orig_pos);
-        seg_orig_start = orig_pos + 1;
-        seg_norm_start = i + 1;
-        orig_pos += 1;
-    }
-    if (norm_len > seg_norm_start) {
-        fillSegment(pm, seg_norm_start, norm_len, seg_orig_start, orig_len);
-    }
-    pm[norm_len] = @intCast(orig_len);
-}
-
 // Bug #16: validate a locale string before handing it to ICU. `ubrk_open`
 // reports U_USING_FALLBACK_WARNING for EVERY non-empty locale — even valid
 // ones like "ja" or "ru_RU", because word-break data lives in root — so the
@@ -718,10 +704,18 @@ pub fn tokenizeText(
         cache_locked = false;
     }
 
-    // Pre-transliteration: normalize the entire input before word breaking.
+    // Pre-transliteration: normalize the input before word breaking.
     // This prevents UBRK_WORD from fragmenting tokens when transliteration
     // changes script properties (e.g. hiragana+ー is illegal but
     // H->K normalizes to katakana where ー is valid, keeping tokens intact).
+    //
+    // Bug #46: transliterate each whitespace-delimited segment independently
+    // and map its normalized units proportionally onto that segment's original
+    // span. Original whitespace runs stay exact 1:1 anchors, while spaces that
+    // NFKD inserts inside an expanded compatibility character (e.g. U+FDFA)
+    // stay confined to that character's original range instead of stealing
+    // anchors from real words before it. This replaces the global
+    // phantom-space count heuristic of bug #19.
     const req_norm_cap = utf16_pos * 3 + 64;
     var stack_norm: [STACK_CAP * 3]c.UChar = undefined;
     var stack_posmap: [STACK_CAP * 3 + 1]i32 = undefined;
@@ -744,68 +738,87 @@ pub fn tokenizeText(
             heap_norm = try allocator.alloc(c.UChar, norm_cap);
             break :blk2 heap_norm.?;
         };
-
-        @memcpy(cur_norm[0..utf16_pos], utf16_text_buffer[0..utf16_pos]);
-        if (uses_russian_bgn) premapRussianYat(cur_norm[0..utf16_pos]);
-        cur_norm[utf16_pos] = 0;
-
-        var ts: c.UErrorCode = c.U_ZERO_ERROR;
-        var tlimit: i32 = @intCast(utf16_pos);
-        var tlen: i32 = @intCast(utf16_pos);
-        icu.utrans_transUChars(pClonedTransliterator, cur_norm.ptr, &tlen, @intCast(cur_norm.len), 0, &tlimit, &ts);
-        var norm_retries: u32 = 0;
-        while (ts == c.U_BUFFER_OVERFLOW_ERROR and norm_retries < max_translit_retries) : (norm_retries += 1) {
-            // Bug #38: widened, i32-range-checked size (the @intCast(cur_norm.len)
-            // below stays in range); too-large input fails loudly.
-            const need = grownLen(tlen, 64) catch return c.SQLITE_TOOBIG;
-            // Bug #37: branch on heap_norm's actual state (via growHeapBuf),
-            // not on the fixed `use_stack` flag, so a second overflow
-            // reallocs instead of leaking the first heap buffer.
-            try growHeapBuf(c.UChar, allocator, &heap_norm, need);
-            cur_norm = heap_norm.?;
-            @memcpy(cur_norm[0..utf16_pos], utf16_text_buffer[0..utf16_pos]);
-            if (uses_russian_bgn) premapRussianYat(cur_norm[0..utf16_pos]);
-            cur_norm[utf16_pos] = 0;
-            tlen = @intCast(utf16_pos);
-            tlimit = tlen;
-            ts = c.U_ZERO_ERROR;
-            icu.utrans_transUChars(pClonedTransliterator, cur_norm.ptr, &tlen, @intCast(cur_norm.len), 0, &tlimit, &ts);
-        }
-        if (c.U_FAILURE(ts)) return c.SQLITE_ERROR;
-
-        // Bug #47: never slice with an ICU-reported length that is negative or
-        // larger than the normalized buffer.
-        if (!icuLenFitsBuf(tlen, cur_norm.len)) return c.SQLITE_ERROR;
-        const norm_len: usize = @intCast(tlen);
-        normText = cur_norm[0..norm_len];
-
-        // Bug #15: position map from normalized UTF-16 position -> original
-        // UTF-16 position. Whitespace is an exact anchor under every rule
-        // chain (see isSpaceLikeU16), so anchor at whitespace and use
-        // round-half-up proportional scaling within each space-delimited
-        // segment. The old whole-string proportional map compressed every
-        // later position whenever any transliteration changed unit counts
-        // (ﬁ->fi, щ->shch), misreporting offsets and silently dropping tokens
-        // when mapped positions collided (nTokenByte <= 0).
-        //
-        // Bug #19: NFKD can also INSERT whitespace that does not exist in the
-        // source — U+FDFA (ﷺ) decomposes into 19 units containing three real
-        // spaces. Such "phantom" anchors must not steal original whitespace:
-        // normalized spaces are therefore paired with original spaces from
-        // the END (inserted spaces cluster inside expanded ligature content,
-        // while structural sentence whitespace aligns terminally). Surplus
-        // normalized spaces are treated as ordinary characters, and a deficit
-        // (more original than normalized spaces) simply leaves the extra
-        // original positions inside the trailing proportional segment.
-        const pm_cap = norm_len + 1;
-        const pm = if (pm_cap <= STACK_CAP * 3 + 1)
-            stack_posmap[0..pm_cap]
+        var pm: []i32 = if (use_stack)
+            stack_posmap[0 .. norm_cap + 1]
         else blk2: {
-            heap_posmap = try allocator.alloc(i32, pm_cap);
+            heap_posmap = try allocator.alloc(i32, norm_cap + 1);
             break :blk2 heap_posmap.?;
         };
-        fillPositionMap(pm, normText, utf16_text_buffer[0..utf16_pos]);
-        position_map = pm;
+
+        var norm_pos: usize = 0;
+        var orig_pos: usize = 0;
+        while (orig_pos < utf16_pos) {
+            const seg_start = orig_pos;
+            if (isSpaceLikeU16(utf16_text_buffer[orig_pos])) {
+                while (orig_pos < utf16_pos and isSpaceLikeU16(utf16_text_buffer[orig_pos])) : (orig_pos += 1) {}
+            } else {
+                while (orig_pos < utf16_pos and !isSpaceLikeU16(utf16_text_buffer[orig_pos])) : (orig_pos += 1) {}
+            }
+            const seg_end = orig_pos;
+            const seg_len = seg_end - seg_start;
+
+            // Room for the copied input segment plus its NUL terminator.
+            if (norm_pos + seg_len + 1 > cur_norm.len) {
+                const grown = grownLen(@intCast(seg_len), 64) catch return c.SQLITE_TOOBIG;
+                if (norm_pos + grown > std.math.maxInt(i32)) return c.SQLITE_TOOBIG;
+                try growNormBuffers(allocator, &heap_norm, &heap_posmap, &cur_norm, &pm, norm_pos, norm_pos + grown);
+            }
+
+            @memcpy(cur_norm[norm_pos .. norm_pos + seg_len], utf16_text_buffer[seg_start..seg_end]);
+            if (uses_russian_bgn) premapRussianYat(cur_norm[norm_pos .. norm_pos + seg_len]);
+            cur_norm[norm_pos + seg_len] = 0;
+
+            var ts: c.UErrorCode = c.U_ZERO_ERROR;
+            var tlimit: i32 = @intCast(seg_len);
+            var tlen: i32 = @intCast(seg_len);
+            icu.utrans_transUChars(
+                pClonedTransliterator,
+                cur_norm.ptr + norm_pos,
+                &tlen,
+                @intCast(cur_norm.len - norm_pos),
+                0,
+                &tlimit,
+                &ts,
+            );
+            var seg_retries: u32 = 0;
+            while (ts == c.U_BUFFER_OVERFLOW_ERROR and seg_retries < max_translit_retries) : (seg_retries += 1) {
+                // Bug #38: widened, i32-range-checked size; too-large input
+                // fails loudly. The total normalized length must also stay
+                // within ICU's i32 capacity range.
+                const need = grownLen(tlen, 64) catch return c.SQLITE_TOOBIG;
+                if (norm_pos + need > std.math.maxInt(i32)) return c.SQLITE_TOOBIG;
+                // Bug #37/#46: grow both paired buffers (moving from stack to
+                // heap on the first overflow) and retry this segment.
+                try growNormBuffers(allocator, &heap_norm, &heap_posmap, &cur_norm, &pm, norm_pos, norm_pos + need);
+                @memcpy(cur_norm[norm_pos .. norm_pos + seg_len], utf16_text_buffer[seg_start..seg_end]);
+                if (uses_russian_bgn) premapRussianYat(cur_norm[norm_pos .. norm_pos + seg_len]);
+                cur_norm[norm_pos + seg_len] = 0;
+                tlen = @intCast(seg_len);
+                tlimit = tlen;
+                ts = c.U_ZERO_ERROR;
+                icu.utrans_transUChars(
+                    pClonedTransliterator,
+                    cur_norm.ptr + norm_pos,
+                    &tlen,
+                    @intCast(cur_norm.len - norm_pos),
+                    0,
+                    &tlimit,
+                    &ts,
+                );
+            }
+            if (c.U_FAILURE(ts)) return c.SQLITE_ERROR;
+
+            // Bug #47: never slice/map with an ICU-reported length that is
+            // negative or larger than the remaining normalized buffer.
+            if (!icuLenFitsBuf(tlen, cur_norm.len - norm_pos)) return c.SQLITE_ERROR;
+            const seg_norm_len: usize = @intCast(tlen);
+            fillSegment(pm, norm_pos, norm_pos + seg_norm_len, seg_start, seg_end);
+            pm[norm_pos + seg_norm_len] = @intCast(seg_end);
+            norm_pos += seg_norm_len;
+        }
+        pm[norm_pos] = @intCast(utf16_pos);
+        normText = cur_norm[0..norm_pos];
+        position_map = pm[0 .. norm_pos + 1];
     }
 
     // Set break iterator on the NORMALIZED text
@@ -2192,64 +2205,84 @@ test "isValidLocaleLanguage accepts real languages and rejects typos (bug #41)" 
     }
 }
 
-// Bug #41 (2/2) + bugs #15/#19: fillPositionMap is the position-map algorithm
-// extracted from tokenizeText. The tests pin its exact output, including the
-// case #41 optimizes (no normalized spaces -> original text not scanned).
-fn u16lit(comptime s: []const u8) [s.len]c.UChar {
-    var out: [s.len]c.UChar = undefined;
-    for (s, 0..) |b, i| out[i] = b;
-    return out;
-}
+// Bug #46: real words separated by original whitespace around an NFKD
+// ligature must survive with exact byte ranges; tokens from the ligature's
+// expansion may only claim the ligature's own original byte range.
+test "tokenizeText phantom-space ligatures keep surrounding words and ranges (bug #46)" {
+    const gpa = std.testing.allocator;
 
-test "fillPositionMap without spaces scales proportionally (bug #41)" {
-    // Ligature-like 1 -> 2 expansion, no spaces anywhere: the fast path that
-    // skips the original-text space scan must still map exactly.
-    const orig = [_]c.UChar{0xFB01}; // U+FB01 (fi ligature)
-    const norm = u16lit("fi");
-    var pm: [norm.len + 1]i32 = undefined;
-    fillPositionMap(&pm, &norm, &orig);
-    try std.testing.expectEqualSlices(i32, &.{ 0, 1, 1 }, &pm);
+    const tok = try IcuTokenizer.create(gpa, "");
+    defer tok.destroy(gpa);
 
-    // Identity mapping for a space-free word.
-    const word = u16lit("hello");
-    var pm2: [word.len + 1]i32 = undefined;
-    fillPositionMap(&pm2, &word, &word);
-    try std.testing.expectEqualSlices(i32, &.{ 0, 1, 2, 3, 4, 5 }, &pm2);
+    var cap: CaptureWithRange = .{ .gpa = gpa, .tokens = .empty };
+    defer {
+        for (cap.tokens.items) |t| gpa.free(t.text);
+        cap.tokens.deinit(gpa);
+    }
 
-    // Empty text.
-    var pm3: [1]i32 = undefined;
-    fillPositionMap(&pm3, &.{}, &.{});
-    try std.testing.expectEqualSlices(i32, &.{0}, &pm3);
+    const text = "a b \u{FDFA} c";
+    const lig_start = std.mem.indexOf(u8, text, "\u{FDFA}").?;
+    const lig_end = lig_start + "\u{FDFA}".len;
+    const rc = try tokenizeText(gpa, tok, text, null, &cap, captureRangeCallback);
+    try std.testing.expectEqual(@as(c_int, c.SQLITE_OK), rc);
 
-    // Space-free normalized text from a NON-empty original that contains
-    // spaces (original longer than normalized): spaces in the original must
-    // not influence the result when there are no normalized anchors.
-    const orig_sp = u16lit("a b");
-    const norm_nosp = u16lit("ab");
-    var pm4: [norm_nosp.len + 1]i32 = undefined;
-    fillPositionMap(&pm4, &norm_nosp, &orig_sp);
-    try std.testing.expectEqualSlices(i32, &.{ 0, 2, 3 }, &pm4);
-}
+    var found_a = false;
+    var found_b = false;
+    var found_c = false;
+    for (cap.tokens.items) |t| {
+        try std.testing.expect(t.i_start >= 0);
+        try std.testing.expect(t.i_start < t.i_end);
+        try std.testing.expect(t.i_end <= @as(i32, @intCast(text.len)));
+        if (std.mem.eql(u8, t.text, "a")) {
+            try std.testing.expectEqual(@as(i32, 0), t.i_start);
+            try std.testing.expectEqual(@as(i32, 1), t.i_end);
+            found_a = true;
+        } else if (std.mem.eql(u8, t.text, "b")) {
+            try std.testing.expectEqual(@as(i32, 2), t.i_start);
+            try std.testing.expectEqual(@as(i32, 3), t.i_end);
+            found_b = true;
+        } else if (std.mem.eql(u8, t.text, "c")) {
+            try std.testing.expectEqual(@as(i32, @intCast(lig_end + 1)), t.i_start);
+            try std.testing.expectEqual(@as(i32, @intCast(text.len)), t.i_end);
+            found_c = true;
+        } else {
+            // Expansion tokens must stay inside the ligature's original bytes.
+            try std.testing.expect(t.i_start >= @as(i32, @intCast(lig_start)));
+            try std.testing.expect(t.i_end <= @as(i32, @intCast(lig_end)));
+        }
+    }
+    try std.testing.expect(found_a);
+    try std.testing.expect(found_b);
+    try std.testing.expect(found_c);
 
-test "fillPositionMap anchors on whitespace and end-pairs phantom spaces (bugs #15/#19, #41)" {
-    // 1:1 text with spaces maps to itself (whitespace anchors are exact).
-    const same = u16lit("ab cd");
-    var pm: [same.len + 1]i32 = undefined;
-    fillPositionMap(&pm, &same, &same);
-    try std.testing.expectEqualSlices(i32, &.{ 0, 1, 2, 3, 4, 5 }, &pm);
+    // Longer text: every real word keeps its exact byte range, and expansion
+    // tokens never highlight foreign words.
+    for (cap.tokens.items) |t| gpa.free(t.text);
+    cap.tokens.clearRetainingCapacity();
 
-    // Phantom spaces: the source has one real space, but expansion of the
-    // placeholder 'F' inserted two more in the normalized text. The two
-    // phantom (leading) normalized spaces are skipped; the LAST normalized
-    // space pairs with the real one, so the trailing word keeps its range.
-    //   orig: x F y _ z            (5 units, space at 3)
-    //   norm: x a _ b _ y _ z      (8 units, spaces at 2, 4, 6)
-    const orig = u16lit("xFy z");
-    const norm = u16lit("xa b y z");
-    var pm2: [norm.len + 1]i32 = undefined;
-    fillPositionMap(&pm2, &norm, &orig);
-    try std.testing.expectEqualSlices(i32, &.{ 0, 1, 1, 2, 2, 3, 3, 4, 5 }, &pm2);
-    // The final word "z" (norm 7..8) maps to exactly orig 4..5.
-    try std.testing.expectEqual(@as(i32, 4), pm2[7]);
-    try std.testing.expectEqual(@as(i32, 5), pm2[8]);
+    const long_text = "hello world \u{FDFA} foo bar";
+    const long_lig_start = std.mem.indexOf(u8, long_text, "\u{FDFA}").?;
+    const long_lig_end = long_lig_start + "\u{FDFA}".len;
+    const rc2 = try tokenizeText(gpa, tok, long_text, null, &cap, captureRangeCallback);
+    try std.testing.expectEqual(@as(c_int, c.SQLITE_OK), rc2);
+
+    const words = [_][]const u8{ "hello", "world", "foo", "bar" };
+    var found = std.mem.zeroes([4]bool);
+    for (cap.tokens.items) |t| {
+        var is_word = false;
+        for (words, 0..) |word, wi| {
+            if (std.mem.eql(u8, t.text, word)) {
+                const byte_start = std.mem.indexOf(u8, long_text, word).?;
+                try std.testing.expectEqual(@as(i32, @intCast(byte_start)), t.i_start);
+                try std.testing.expectEqual(@as(i32, @intCast(byte_start + word.len)), t.i_end);
+                found[wi] = true;
+                is_word = true;
+            }
+        }
+        if (!is_word) {
+            try std.testing.expect(t.i_start >= @as(i32, @intCast(long_lig_start)));
+            try std.testing.expect(t.i_end <= @as(i32, @intCast(long_lig_end)));
+        }
+    }
+    for (found) |f| try std.testing.expect(f);
 }

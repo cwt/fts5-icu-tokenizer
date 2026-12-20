@@ -37,12 +37,16 @@ pub fn build(b: *std.Build) void {
     // is harmless — extra -I entries — and more correct there).
     const addIncludes = struct {
         fn apply(step: anytype, macos: bool) void {
+            // macOS: /usr/include resolves to the SDK, which ships a partial
+            // set of ICU 78 headers that shadow Homebrew icu4c 79 when both
+            // are passed as -isystem. Add the Homebrew prefixes with -I so
+            // translate-C resolves every ICU header from the linked version.
+            if (macos) {
+                step.addIncludePath(.{ .cwd_relative = "/opt/homebrew/opt/sqlite/include" });
+                step.addIncludePath(.{ .cwd_relative = "/opt/homebrew/opt/icu4c/include" });
+            }
             step.addSystemIncludePath(.{ .cwd_relative = "/usr/include" });
             step.addSystemIncludePath(.{ .cwd_relative = "/usr/local/include" });
-            if (macos) {
-                step.addSystemIncludePath(.{ .cwd_relative = "/opt/homebrew/opt/sqlite/include" });
-                step.addSystemIncludePath(.{ .cwd_relative = "/opt/homebrew/opt/icu4c/include" });
-            }
         }
     }.apply;
     addIncludes(translate_c, is_macos);

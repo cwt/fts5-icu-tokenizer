@@ -164,6 +164,18 @@ fn grownLen(len: i32, headroom: usize) error{TextTooLarge}!usize {
     return need;
 }
 
+// Bug #44: post-condition of the token-encoding loop — the UTF-8 length ICU
+// reported must be non-negative and fit the destination buffer. Persistent
+// U_BUFFER_OVERFLOW_ERROR is already rejected by the U_FAILURE check above;
+// this guard is defense-in-depth for a contract-violating ICU that reports a
+// non-failure status with the required length larger than the buffer, so
+// tokenizeText fails the document instead of emitting an out-of-bounds token.
+// dest_len is always <= maxInt(i32) (grownLen checks every grown size), so
+// the cast is safe.
+fn tokenFitsDestBuf(utf8_len: i32, dest_len: usize) bool {
+    return utf8_len >= 0 and utf8_len <= @as(i32, @intCast(dest_len));
+}
+
 pub fn transliterateString(allocator: std.mem.Allocator, input: []const u8, rule_str: []const u8) ![]u8 {
     if (input.len > max_text_len) return error.TextTooLarge;
     // Bug #34/#42: sniff rule features via rules.sniffRuleFeatures.
@@ -859,6 +871,11 @@ pub fn tokenizeText(
         // instead of silently dropping the token.
         if (c.U_FAILURE(conv_status)) return c.SQLITE_ERROR;
 
+        // Bug #44: defense-in-depth — even on a non-failure status, never
+        // hand xToken a length that exceeds destBuf or is negative; fail
+        // loudly instead of risking an out-of-bounds read.
+        if (!tokenFitsDestBuf(utf8_len, destBuf.len)) return c.SQLITE_ERROR;
+
         if (utf8_len > 0) {
             // Bug #18: strip transliteration modifier letters (U+02BF/U+02BB/
             // U+2019) from ar/he tokens so they are pure ASCII. This compacts
@@ -960,6 +977,19 @@ test "transliterateString UTF-8 terminator fits buffer (bug #10)" {
     // exactly the content (the terminator is internal-only and excluded from
     // the length).
     try std.testing.expectEqualStrings("cafe", out);
+}
+
+// Bug #44: the token-encoding loop must never hand xToken a utf8_len larger
+// than the destination buffer (or a negative length). The guard in
+// tokenizeText fails the document in that case; this test pins the guard's
+// boundary behaviour (exact fit is OK, one unit over and negative are not).
+test "tokenFitsDestBuf rejects over-long token lengths (bug #44)" {
+    try std.testing.expect(tokenFitsDestBuf(0, 0));
+    try std.testing.expect(tokenFitsDestBuf(64, 64)); // exact fit
+    try std.testing.expect(tokenFitsDestBuf(10, 64));
+    try std.testing.expect(!tokenFitsDestBuf(65, 64)); // required length over buffer
+    try std.testing.expect(!tokenFitsDestBuf(-1, 64)); // negative length is invalid
+    try std.testing.expect(!tokenFitsDestBuf(std.math.maxInt(i32), 4096));
 }
 
 test "IcuTokenizer creation & destruction memory safety" {

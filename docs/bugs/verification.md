@@ -66,3 +66,10 @@ to these areas.
 - Regional ICU locale language subtag matching and position map fast-path verified (#41).
 - Code deduplication across rules, tokenizer, and build verified (#42).
 - Legacy test runner failure tracking, AST lint checking, and Russian transliteration query in `test_universal_tokenizer.sql` verified (#43).
+
+## Post-audit review (2026-12-20, bug #44)
+
+- `zig build test` — **60/60** unit tests per optimization mode (ReleaseSafe and ReleaseFast) pass on both Zig 0.16.0 and Zig 0.17.1 with Homebrew ICU 79.1 on macOS.
+- `scripts/test.sh` — passes (extension version 7.2.1; universal and Japanese SQL suites).
+- `build.zig` macOS include precedence fixed: Homebrew `sqlite`/`icu4c` prefixes are added as `-I` before the SDK's `/usr/include`, so translate-C resolves all ICU headers from the linked ICU 79 instead of mixing SDK ICU 78 headers with Homebrew ICU 79. Generated bindings now reference `_79` symbols.
+- Bug #44 destination-buffer length post-condition (rejecting negative and over-long lengths) and its regression test verified as part of the unit suite.

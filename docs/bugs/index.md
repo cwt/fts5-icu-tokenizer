@@ -1,7 +1,7 @@
 ---
 type: index
 title: "Bug Tracker — fts5-icu-tokenizer"
-description: "One file per bug (#1–#43), plus ruled-out concerns and verification."
+description: "One file per bug (#1–#44), plus ruled-out concerns and verification."
 status: stable
 sources:
   - docs/bugs/
@@ -18,7 +18,8 @@ separately, each with a dedicated regression test (`zig build test`).
 Bugs #26–#35 were filed by a follow-up deep audit (memory safety, wrong
 logic, unoptimized algorithms, duplication) and are all fixed.
 Bugs #36–#43 were filed during the fifth audit pass (Zig 0.16/0.17 skill
-review & deep code audit).
+review & deep code audit). Bug #44 is a post-audit defensive hardening entry
+for the token-encoding length post-condition.
 
 - [Ruled out (not bugs)](ruled-out.md)
 - [Verification history](verification.md)
@@ -43,13 +44,14 @@ review & deep code audit).
 | Third pass, probe-driven (ICU 78) | #19–#25 | All FIXED |
 | Follow-up deep audit (2026-09-12) | #26–#35 | All FIXED |
 | Fifth pass, deep code audit (2026-10-16) | #36–#43 | All FIXED |
+| Post-audit review (2026-12-20) | #44 | FIXED |
 
 | Severity | Count |
 |---|---:|
 | HIGH | 5 |
 | MEDIUM | 9 |
-| LOW | 29 |
-| **Total** | **43** |
+| LOW | 30 |
+| **Total** | **44** |
 
 ## All Bugs
 
@@ -98,3 +100,4 @@ review & deep code audit).
 | [41](041.md) | isValidLocaleLanguage misses regional-only ICU locales and redundant orig_space_total scan | LOW | Fixed |
 | [42](042.md) | Remaining code duplication across rules.zig, tokenizer.zig, and build.zig | LOW | Fixed |
 | [43](043.md) | Test harness defects in test_all_legacy.sh, lint-check.sh, and test_universal_tokenizer.sql | LOW | Fixed |
+| [44](044.md) | Token-encoding loop lacked a destination-buffer length post-condition (hardening) | LOW | Fixed |

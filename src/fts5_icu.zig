@@ -110,9 +110,10 @@ fn icuTokenizeInner(
     xToken: ?*const fn (?*anyopaque, c_int, [*c]const u8, c_int, c_int, c_int) callconv(.c) c_int,
 ) c_int {
     _ = flags;
-    if (pTok == null or pText == null or nText <= 0 or xToken == null) {
-        return c.SQLITE_OK;
-    }
+    // Bug #49: empty text is a valid no-op; null contract pointers with
+    // positive text are errors, not silent empty successes.
+    if (nText <= 0) return c.SQLITE_OK;
+    if (pTok == null or pText == null or xToken == null) return c.SQLITE_ERROR;
 
     const tok: *tokenizer.IcuTokenizer = @ptrCast(@alignCast(pTok));
     const text = pText[0..@intCast(nText)];
@@ -458,4 +459,37 @@ test "icuCreate rejects null output pointer (bug #30)" {
     var azArg = [_][*c]const u8{arg.ptr};
     const rc = icuCreate(null, &azArg, 1, null);
     try std.testing.expectEqual(@as(c_int, c.SQLITE_ERROR), rc);
+}
+
+// Bug #49: empty text remains a successful no-op, but null tokenizer/text/
+// callback pointers with positive text must return SQLITE_ERROR instead of
+// silently reporting a successful zero-token result.
+test "icuTokenizeInner rejects null FTS5 pointers but accepts empty text (bug #49)" {
+    const Cb = struct {
+        fn tokenize(_: ?*anyopaque, _: c_int, _: [*c]const u8, _: c_int, _: c_int, _: c_int) callconv(.c) c_int {
+            return c.SQLITE_OK;
+        }
+    };
+    const cb = &Cb.tokenize;
+    const text = "hello";
+
+    // Empty text: valid no-op even when the other inputs are absent.
+    try std.testing.expectEqual(@as(c_int, c.SQLITE_OK), icuTokenizeInner(null, null, 0, null, 0, null, null));
+    try std.testing.expectEqual(@as(c_int, c.SQLITE_OK), icuTokenizeInner(null, null, 0, text.ptr, 0, null, cb));
+
+    // Positive text with a null tokenizer, text pointer, or callback.
+    try std.testing.expectEqual(@as(c_int, c.SQLITE_ERROR), icuTokenizeInner(null, null, 0, text.ptr, @intCast(text.len), null, cb));
+    try std.testing.expectEqual(@as(c_int, c.SQLITE_ERROR), icuTokenizeInner(null, null, 0, null, @intCast(text.len), null, cb));
+
+    var ppOut: ?*Fts5Tokenizer = null;
+    const arg = "icu";
+    var azArg = [_][*c]const u8{arg.ptr};
+    try std.testing.expectEqual(@as(c_int, c.SQLITE_OK), icuCreate(null, &azArg, 1, &ppOut));
+    defer {
+        const tok: *tokenizer.IcuTokenizer = @ptrCast(@alignCast(ppOut.?));
+        tok.destroy(std.heap.c_allocator);
+    }
+    // Valid tokenizer, but null callback or null text pointer.
+    try std.testing.expectEqual(@as(c_int, c.SQLITE_ERROR), icuTokenizeInner(ppOut, null, 0, text.ptr, @intCast(text.len), null, null));
+    try std.testing.expectEqual(@as(c_int, c.SQLITE_ERROR), icuTokenizeInner(ppOut, null, 0, null, @intCast(text.len), null, cb));
 }

@@ -107,4 +107,4 @@ the 2026-12-20 `AUDIT.md` validation and are open.
 | [46](046.md) | Phantom-space count drops real tokens and mismaps offsets around NFKD ligatures | HIGH | Open |
 | [47](047.md) | Unchecked ICU-reported normalized length cast before slicing | LOW | Fixed |
 | [48](048.md) | Supported locale alias table duplicated in getLocaleInfo | LOW | Fixed |
-| [49](049.md) | icuTokenizeInner returns SQLITE_OK on null FTS5 contract pointers | LOW | Open |
+| [49](049.md) | icuTokenizeInner returns SQLITE_OK on null FTS5 contract pointers | LOW | Fixed |

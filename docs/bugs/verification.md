@@ -82,3 +82,10 @@ to these areas.
 - Confirmed [Bug 47](047.md) (`tlen` → `norm_len` unchecked cast); the other cast sites in AUDIT.md item 3 are already guarded by `grownLen` or map invariants.
 - Confirmed [Bug 48](048.md) (duplicate alias tables); non-bugs from AUDIT.md items 4–6 are recorded in [ruled-out.md](ruled-out.md).
 - Confirmed [Bug 49](049.md) (`icuTokenizeInner` returns `SQLITE_OK` for null contract pointers).
+
+## Open-bug fixes verification (2026-12-20, bugs #45–#49)
+
+- `zig build test` — **62/62** unit tests per mode (124/124 total) pass with both Zig 0.16.0 and Zig 0.17.1 on macOS (Homebrew ICU 79.1), Debian 13 container (SQLite 3.46.1, ICU 76), Fedora 44 container (SQLite 3.51.2, ICU 77), and EL9 container (SQLite 3.34.1, ICU 67; one ICU-gated clone test skips as expected).
+- macOS, both Zig versions: `scripts/build.sh` plus `test.sh`, `test_legacy.sh`, `test_all.sh`, `test_all_legacy.sh` pass; negative checks (wrong expected row count, missing library, wrong-token query) exit 1.
+- Linux containers: Debian 13 and EL9 pass `test_legacy.sh` and `test_all_legacy.sh` with both Zig versions (SQLite < v2-API version); Fedora 44 passes all four scripts with both Zig versions (includes query-time locale assertions).
+- [Bug 46](046.md) reproduction now matches `a`, `b`, and `c` in `a b ﷺ c`, with `sly` no longer matching or highlighting `a`'s bytes.

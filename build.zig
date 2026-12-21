@@ -9,7 +9,7 @@ pub fn build(b: *std.Build) void {
     const optimize = b.option(OptimizeMode, "optimize", "Optimization mode") orelse release_fast_mode;
 
     const locale = b.option([]const u8, "locale", "Tokenizer locale (e.g. ja, zh, th, ar, ru, he, el)") orelse "";
-    const version_str = "7.2.1";
+    const version_str = "7.2.2";
 
     const lto_enabled = !target.result.os.tag.isDarwin();
     const is_macos = builtin.os.tag.isDarwin();

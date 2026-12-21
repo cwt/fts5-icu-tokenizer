@@ -6,7 +6,7 @@
 [![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-blue)](https://deepwiki.com/cwt/fts5-icu-tokenizer)
 <!-- [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/cwt/fts5-icu-tokenizer) -->
 
-Version **7.2.1**
+Version **7.2.2**
 
 
 This project provides custom FTS5 tokenizers for SQLite implemented in **Zig 0.16.0** (with verified forward compatibility for **Zig 0.17.0** and **0.17.1**) using the International Components for Unicode (ICU) library to provide robust word segmentation and text normalization across multiple languages.
@@ -240,7 +240,7 @@ SELECT * FROM documents_th2 WHERE documents_th2 MATCH 'ภาษา';
 ### Querying Version
 ```sql
 .load ./zig-out/lib/libfts5_icu
-SELECT fts5_icu_version(); -- Returns "7.2.1"
+SELECT fts5_icu_version(); -- Returns "7.2.2"
 ```
 
 ### Upgrading from v6.x
@@ -313,6 +313,40 @@ audit findings (bugs #26–#35), query optimization, and dual toolchain support:
 - **Defensive Hardening**: Added null pointer guards for FTS5 extension
   registration, bounded transliteration growth retries, and step-checking for
   FTS5 API retrieval (bugs #29–#32, #35).
+
+### Upgrading from v7.2.1
+
+Version 7.2.2 is a patch and hardening release covering the post-audit
+review (bug #44) and the AUDIT.md validation pass (bugs #45–#49). Token
+forms are unchanged for ordinary text, but see bug #46 below: documents
+containing characters that expand under NFKD (such as U+FDFA) were indexed
+incompletely by v7.2.1 and should be rebuilt so their tokens are found and
+highlighted correctly.
+
+Highlights of v7.2.2:
+- **Position Mapping Around NFKD Ligatures (Bug #46)**: Token positions are
+  now mapped per whitespace-delimited segment instead of by a global
+  phantom-space count, so real words adjacent to NFKD-expanding characters
+  are no longer dropped from the index or assigned wrong byte offsets.
+- **Length Validation Hardening (Bugs #44, #47)**: ICU-reported token and
+  normalized lengths are validated against their destination buffers before
+  use; negative or over-capacity lengths are rejected instead of reaching
+  unchecked casts or slices.
+- **Null Contract Pointer Errors (Bug #49)**: The FTS5 v2 tokenizer entry
+  point now returns `SQLITE_ERROR` for null contract pointers with positive
+  text, instead of silently reporting success with zero tokens. Empty text
+  remains a successful no-op.
+- **Test Harness Assertions (Bug #45)**: SQL integration tests now assert
+  expected row counts (and abort on mismatch); missing libraries or test
+  scripts are treated as failures, and previously unwired SQL suites are
+  run by the test runners.
+- **Build Consolidation**: Build scripts are unified in
+  `scripts/build.sh` (`build_all*.sh` removed) with strict 1:1 library
+  naming (`libfts5_icu*` is API v2, `libfts5_icu*_legacy` is API v1; the
+  `-Dapi_version` option is removed), a `--rebuild` fast path, and unit
+  tests running under both ReleaseSafe and ReleaseFast. The macOS build
+  now prefers Homebrew ICU 79 headers over the SDK's partial ICU 78
+  headers.
 
 ### Upgrading from v7.2.0
 
